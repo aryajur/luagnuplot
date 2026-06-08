@@ -342,14 +342,17 @@ int gnuplot_set_datablock(const char *name, const char *data)
     if (datablock->udv_value.type != DATABLOCK) {
         free_value(&datablock->udv_value);
         datablock->udv_value.type = DATABLOCK;
-        datablock->udv_value.v.data_array = NULL;
+        /* Before gnuplot 6.0 this was: datablock->udv_value.v.data_array = NULL; */
+        datablock->udv_value.v.blockdata = NULL;
     }
 
     /* Clear existing data if any */
-    if (datablock->udv_value.v.data_array) {
+    /* Before gnuplot 6.0 this was: if (datablock->udv_value.v.data_array) { */
+    if (datablock->udv_value.v.blockdata) {
         gpfree_datablock(&datablock->udv_value);
         datablock->udv_value.type = DATABLOCK;
-        datablock->udv_value.v.data_array = NULL;
+        /* Before gnuplot 6.0 this was: datablock->udv_value.v.data_array = NULL; */
+        datablock->udv_value.v.blockdata = NULL;
     }
 
     /* Add the data using gnuplot's append_multiline function

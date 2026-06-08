@@ -6,9 +6,12 @@
 set -e  # Exit on error
 
 # Pinned gnuplot commit hash for reproducible builds
-# To update: Get latest hash with: git ls-remote https://github.com/gnuplot/gnuplot.git HEAD
+# Source: official gnuplot git repository on SourceForge
+# To update: Get latest hash with: git ls-remote "$GNUPLOT_REPO" branch-6-0-stable
 # Test the new version, then update this hash
-GNUPLOT_COMMIT="fbeb88eadedf927a4d778b41dd118e373f33eacb"
+GNUPLOT_REPO="https://git.code.sf.net/p/gnuplot/gnuplot-main"
+GNUPLOT_COMMIT="eee4793d3e078266420f8b6a158543fea25b7691"  # branch-6-0-stable
+# Previous known-good commit (built against GitHub mirror): fbeb88eadedf927a4d778b41dd118e373f33eacb
 
 echo "=== Building libgnuplot and Lua bindings ==="
 echo "Gnuplot commit: ${GNUPLOT_COMMIT:0:12}"
@@ -146,7 +149,7 @@ if [ -d "$GNUPLOT_SRC_DIR" ]; then
         RETRY_COUNT=0
 
         while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-            if git clone https://github.com/gnuplot/gnuplot.git "$GNUPLOT_SRC_DIR" && \
+            if git clone "$GNUPLOT_REPO" "$GNUPLOT_SRC_DIR" && \
                cd "$GNUPLOT_SRC_DIR" && \
                git checkout "$GNUPLOT_COMMIT" && \
                cd - > /dev/null; then
@@ -162,7 +165,7 @@ if [ -d "$GNUPLOT_SRC_DIR" ]; then
                     echo "✗ Failed to clone gnuplot source after $MAX_RETRIES attempts"
                     echo ""
                     echo "Please manually clone the gnuplot repository:"
-                    echo "  git clone https://github.com/gnuplot/gnuplot.git $GNUPLOT_SRC_DIR"
+                    echo "  git clone $GNUPLOT_REPO $GNUPLOT_SRC_DIR"
                     echo "  cd $GNUPLOT_SRC_DIR && git checkout $GNUPLOT_COMMIT"
                     echo ""
                     exit 1
@@ -178,7 +181,7 @@ else
     RETRY_COUNT=0
 
     while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-        if git clone https://github.com/gnuplot/gnuplot.git "$GNUPLOT_SRC_DIR" && \
+        if git clone "$GNUPLOT_REPO" "$GNUPLOT_SRC_DIR" && \
            cd "$GNUPLOT_SRC_DIR" && \
            git checkout "$GNUPLOT_COMMIT" && \
            cd - > /dev/null; then
@@ -194,7 +197,7 @@ else
                 echo "✗ Failed to clone gnuplot source after $MAX_RETRIES attempts"
                 echo ""
                 echo "Please manually clone the gnuplot repository:"
-                echo "  git clone https://github.com/gnuplot/gnuplot.git $GNUPLOT_SRC_DIR"
+                echo "  git clone $GNUPLOT_REPO $GNUPLOT_SRC_DIR"
                 echo "  cd $GNUPLOT_SRC_DIR && git checkout $GNUPLOT_COMMIT"
                 echo ""
                 exit 1
