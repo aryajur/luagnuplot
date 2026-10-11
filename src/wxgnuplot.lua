@@ -31,9 +31,17 @@ wxgnuplot.reset = gnuplot.reset
 wxgnuplot.close = gnuplot.close
 wxgnuplot.version = gnuplot.version
 wxgnuplot.is_initialized = gnuplot.is_initialized
-wxgnuplot.set_datablock = gnuplot.set_datablock
 wxgnuplot.get_pbm_rgb_data = gnuplot.get_pbm_rgb_data
 wxgnuplot.get_commands = gnuplot.get_commands
+
+-- A data block can only be stored once the library is up. Set before the first plot it was silently dropped, and the
+-- plot that then referred to a block which did not exist took the whole process down, so the call initialises first
+function wxgnuplot.set_datablock(name, data)
+    if not gnuplot.is_initialized() then
+        gnuplot.init()
+    end
+    return gnuplot.set_datablock(name, data)
+end
 
 -- Convenience functions
 function wxgnuplot.plot(expression, options)
@@ -79,6 +87,12 @@ function wxgnuplot.plot_to_file(output_file, terminal, size, plot_commands)
     gnuplot.cmd("set output")
     return output_file
 end
+
+-- The canvas a widget falls back to until its sizer has laid the panel out, and the smallest one worth drawing on:
+-- below this gnuplot cannot fit its margins and warns that the area is too small to hold the plot
+local DEFAULT_WIDTH = 400
+local DEFAULT_HEIGHT = 300
+local MIN_CANVAS = 80
 
 -- Command type constants (from gnuplot terminal)
 local CMD_MOVE = 0
@@ -155,6 +169,13 @@ local function render_commands(commands, width, height)
     local text_angle = 0.0
     local current_font = wx.wxFont(9, wx.wxFONTFAMILY_DEFAULT, wx.wxFONTSTYLE_NORMAL, wx.wxFONTWEIGHT_NORMAL)
 
+    -- The colour of a packed RGB value as the terminal sends it
+    local function colour_of(value)
+        return wx.wxColour(bit.rshift(bit.band(value, 0xFF0000), 16),
+                           bit.rshift(bit.band(value, 0x00FF00), 8),
+                           bit.band(value, 0x0000FF))
+    end
+
     memDC:SetPen(wx.wxPen(pen_color, pen_width, pen_style))
     memDC:SetFont(current_font)
 
@@ -212,21 +233,49 @@ local function render_commands(commands, width, height)
             current_y = cmd.y
 
         elseif cmd.type == CMD_TEXT then
+            -- Text, boxes and points go on the graphics context when there is one, like the paths: what is drawn
+            -- straight on the device context underneath it is discarded when that context flushes
             if path_active then flush_path() end
-            memDC:SetTextForeground(pen_color)
             if cmd.text then
                 local text_x = cmd.x
                 local text_y = cmd.y
-                local text_width, text_height = memDC:GetTextExtent(cmd.text)
-
-                if text_justify == JUSTIFY_RIGHT then
-                    text_x = text_x - text_width
-                elseif text_justify == JUSTIFY_CENTRE then
-                    text_x = text_x - text_width / 2
+                local text_width, text_height
+                if has_gc then
+                    gc:SetFont(current_font, pen_color)
+                    text_width, text_height = gc:GetTextExtent(cmd.text)
+                else
+                    memDC:SetTextForeground(pen_color)
+                    text_width, text_height = memDC:GetTextExtent(cmd.text)
                 end
-                text_y = text_y - text_height / 2
 
+                -- The anchor gnuplot gives is justified along the text's own direction, so the offset is turned with
+                -- the text rather than taken along the screen axes: an x tic label at -30 degrees then ends under its
+                -- tic instead of beside it
+                local dx = 0
+                if text_justify == JUSTIFY_RIGHT then
+                    dx = -text_width
+                elseif text_justify == JUSTIFY_CENTRE then
+                    dx = -text_width / 2
+                end
+                local dy = -text_height / 2
                 if text_angle ~= 0.0 then
+                    local rad = text_angle*math.pi/180
+                    local cos, sin = math.cos(rad), math.sin(rad)
+                    text_x = text_x + dx*cos + dy*sin
+                    text_y = text_y - dx*sin + dy*cos
+                else
+                    text_x = text_x + dx
+                    text_y = text_y + dy
+                end
+
+                if has_gc then
+                    -- the graphics context turns text counterclockwise in radians, the device context in degrees
+                    if text_angle ~= 0.0 then
+                        gc:DrawText(cmd.text, text_x, text_y, text_angle*math.pi/180)
+                    else
+                        gc:DrawText(cmd.text, text_x, text_y)
+                    end
+                elseif text_angle ~= 0.0 then
                     memDC:DrawRotatedText(cmd.text, text_x, text_y, text_angle)
                 else
                     memDC:DrawText(cmd.text, text_x, text_y)
@@ -236,10 +285,7 @@ local function render_commands(commands, width, height)
         elseif cmd.type == CMD_COLOR then
             if path_active then flush_path() end
             if cmd.color then
-                local r = bit.rshift(bit.band(cmd.color, 0xFF0000), 16)
-                local g = bit.rshift(bit.band(cmd.color, 0x00FF00), 8)
-                local b = bit.band(cmd.color, 0x0000FF)
-                pen_color = wx.wxColour(r, g, b)
+                pen_color = colour_of(cmd.color)
                 memDC:SetPen(wx.wxPen(pen_color, pen_width, pen_style))
             end
 
@@ -255,15 +301,29 @@ local function render_commands(commands, width, height)
 
         elseif cmd.type == CMD_POINT then
             if path_active then flush_path() end
-            memDC:DrawCircle(cmd.x, cmd.y, 2)
+            if has_gc then
+                gc:SetPen(wx.wxPen(pen_color, 1, wx.wxPENSTYLE_SOLID))
+                gc:SetBrush(wx.wxBrush(pen_color, wx.wxBRUSHSTYLE_SOLID))
+                gc:DrawEllipse(cmd.x - 2, cmd.y - 2, 4, 4)
+            else
+                memDC:SetBrush(wx.wxBrush(pen_color, wx.wxBRUSHSTYLE_SOLID))
+                memDC:DrawCircle(cmd.x, cmd.y, 2)
+            end
 
         elseif cmd.type == CMD_FILLBOX then
             if path_active then flush_path() end
-            -- Draw a filled rectangle
-            -- cmd.x = x, cmd.y = y, cmd.x2 = width, cmd.y2 = height
-            local brush = wx.wxBrush(pen_color, wx.wxBRUSHSTYLE_SOLID)
-            memDC:SetBrush(brush)
-            memDC:DrawRectangle(cmd.x, cmd.y, cmd.x2, cmd.y2)
+            -- cmd.x, cmd.y is the corner and cmd.x2, cmd.y2 the width and height. The terminal sends the fill colour
+            -- with the box, so a box is filled in its own colour and not in the colour of the last line drawn
+            local fill = cmd.color and colour_of(cmd.color) or pen_color
+            if has_gc then
+                gc:SetPen(wx.wxPen(fill, 1, wx.wxPENSTYLE_SOLID))
+                gc:SetBrush(wx.wxBrush(fill, wx.wxBRUSHSTYLE_SOLID))
+                gc:DrawRectangle(cmd.x, cmd.y, cmd.x2, cmd.y2)
+            else
+                memDC:SetPen(wx.wxPen(fill, 1, wx.wxPENSTYLE_SOLID))
+                memDC:SetBrush(wx.wxBrush(fill, wx.wxBRUSHSTYLE_SOLID))
+                memDC:DrawRectangle(cmd.x, cmd.y, cmd.x2, cmd.y2)
+            end
 
         elseif cmd.type == CMD_JUSTIFY then
             text_justify = cmd.x
@@ -310,6 +370,18 @@ function wxgnuplot.new(parent, id, pos, size)
     -- Create wxPanel
     plot.panel = wx.wxPanel(parent, id, pos, size)
 
+    -- wxDefaultSize reports -1 for both, and a panel the sizer has not laid out yet is a few pixels square. Either
+    -- would make gnuplot warn that the area is too small to hold the plot, so the widget starts on a sensible canvas
+    -- and the resize handler below draws again once the panel has its real size
+    if plot.width < MIN_CANVAS or plot.height < MIN_CANVAS then
+        local client = plot.panel:GetClientSize()
+        if client:GetWidth() >= MIN_CANVAS and client:GetHeight() >= MIN_CANVAS then
+            plot.width, plot.height = client:GetWidth(), client:GetHeight()
+        else
+            plot.width, plot.height = DEFAULT_WIDTH, DEFAULT_HEIGHT
+        end
+    end
+
     -- Paint event handler
     plot.panel:Connect(wx.wxEVT_PAINT, function(event)
         local dc = wx.wxPaintDC(plot.panel)
@@ -329,8 +401,8 @@ function wxgnuplot.new(parent, id, pos, size)
         --print(string.format("[RESIZE] Event fired: old=%dx%d, new=%dx%d",
         --      plot.width, plot.height, new_width, new_height))
 
-        -- Only re-render if size is valid and has changed
-        if new_width > 0 and new_height > 0 and
+        -- Only re-render once the panel is big enough to hold a plot and the size has changed
+        if new_width >= MIN_CANVAS and new_height >= MIN_CANVAS and
            (new_width ~= plot.width or new_height ~= plot.height) then
             plot.width = new_width
             plot.height = new_height
@@ -425,6 +497,10 @@ function wxgnuplot.new(parent, id, pos, size)
         if not self.gnuplot_initialized then
             self.gnuplot.init()
             self.gnuplot_initialized = true
+        end
+
+        if self.width < MIN_CANVAS or self.height < MIN_CANVAS then
+            return false, "The plot panel is too small to hold a plot"
         end
 
         -- Set terminal first
