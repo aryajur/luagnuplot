@@ -342,8 +342,9 @@ int gnuplot_set_datablock(const char *name, const char *data)
     if (datablock->udv_value.type != DATABLOCK) {
         free_value(&datablock->udv_value);
         datablock->udv_value.type = DATABLOCK;
-        /* Before gnuplot 6.0 this was: datablock->udv_value.v.data_array = NULL; */
-        datablock->udv_value.v.blockdata = NULL;
+        /* Before gnuplot 6.0 this was: datablock->udv_value.v.data_array = NULL; gnuplot 6 needs the data array
+         * made (as its own datablock commands do): append_multiline_to_datablock reads its size */
+        datablock->udv_value.v.blockdata = new_data_array();
     }
 
     /* Clear existing data if any */
@@ -351,8 +352,9 @@ int gnuplot_set_datablock(const char *name, const char *data)
     if (datablock->udv_value.v.blockdata) {
         gpfree_datablock(&datablock->udv_value);
         datablock->udv_value.type = DATABLOCK;
-        /* Before gnuplot 6.0 this was: datablock->udv_value.v.data_array = NULL; */
-        datablock->udv_value.v.blockdata = NULL;
+        /* Before gnuplot 6.0 this was: datablock->udv_value.v.data_array = NULL; gnuplot 6 needs the data array
+         * made (as its own datablock commands do): append_multiline_to_datablock reads its size */
+        datablock->udv_value.v.blockdata = new_data_array();
     }
 
     /* Add the data using gnuplot's append_multiline function
