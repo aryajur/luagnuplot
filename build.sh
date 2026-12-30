@@ -279,7 +279,7 @@ if [ $HAVE_READLINE -eq 1 ]; then
     HAVE_LIBREADLINE_DEFINE="#define HAVE_LIBREADLINE 1"
     GNUPLOT_HISTORY_DEFINE="#define GNUPLOT_HISTORY 1"
 else
-    HAVE_LIBREADLINE_DEFINE="/* #define HAVE_LIBREADLINE 1 (readline not available) */"
+    HAVE_LIBREADLINE_DEFINE="#define READLINE 1 /* gnuplot's own line editor: readline not available */"
     GNUPLOT_HISTORY_DEFINE="/* #define GNUPLOT_HISTORY 1 (readline not available) */"
 fi
 
